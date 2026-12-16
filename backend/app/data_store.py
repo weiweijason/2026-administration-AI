@@ -140,6 +140,32 @@ def validate(event: dict, booths: list[dict], projects: list[dict]) -> tuple[lis
         if not str(p.get("short_description") or "").strip():
             warnings.append(f"{pid}：簡介待補")
 
+    # 活動與議程。
+    for key in ("name",):
+        if not str(event.get(key) or "").strip():
+            errors.append(f"活動資訊缺少 {key}")
+    for k1, k2 in (("exhibition", "start_date"), ("exhibition", "end_date"), ("final", "date")):
+        v = str((event.get(k1) or {}).get(k2) or "")
+        try:
+            date.fromisoformat(v)
+        except ValueError:
+            errors.append(f"活動資訊 {k1}.{k2}「{v}」格式應為 YYYY-MM-DD")
+    sessions = set()
+    for i, a in enumerate(event.get("agenda") or [], 1):
+        st, et = str(a.get("start_time") or ""), str(a.get("end_time") or "")
+        if not (_TIME.match(st) and _TIME.match(et)):
+            errors.append(f"議程第 {i} 列：時間格式應為 HH:MM（{st}–{et}）")
+        elif _minutes(st) >= _minutes(et):
+            errors.append(f"議程第 {i} 列：開始時間 {st} 不早於結束時間 {et}")
+        if not str(a.get("title") or "").strip():
+            errors.append(f"議程第 {i} 列：缺少標題")
+        if a.get("session_name"):
+            sessions.add(a["session_name"])
+    for p in projects:
+        sn = p.get("session_name")
+        if sn and sessions and sn not in sessions:
+            warnings.append(f"{p.get('project_id')}：分站／區段「{sn}」不在決賽議程中")
+
     # 同日發表時段不可重疊。
     slots.sort()
     for a, b in zip(slots, slots[1:]):

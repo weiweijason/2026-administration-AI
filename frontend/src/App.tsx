@@ -1,8 +1,9 @@
 // 2026 行政 AI 應用競賽互動海報展 — 主應用（單頁）。
 // 版面：刊頭（活動資訊）→ 展場平面圖＋作品清單／資訊卡 → 決賽議程。
 // 深連結：#/p/P001（以固定作品 ID 分享，報告編號變動不影響）。
+// 管理後台：#/admin（或 /admin），獨立載入，訪客端不下載後台程式。
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarRange, Info, Maximize2, Minus, Plus, RotateCcw, Search, Trophy, X } from 'lucide-react';
 import { ExhibitMap } from './ExhibitMap';
 import type { ExhibitMapHandle } from './ExhibitMap';
@@ -31,7 +32,31 @@ function useMedia(query: string): boolean {
 
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+const Admin = lazy(() => import('./Admin'));
+
+function useIsAdminRoute(): boolean {
+  const [on, setOn] = useState(() => window.location.hash.startsWith('#/admin'));
+  useEffect(() => {
+    const f = () => setOn(window.location.hash.startsWith('#/admin'));
+    window.addEventListener('hashchange', f);
+    return () => window.removeEventListener('hashchange', f);
+  }, []);
+  return on;
+}
+
 export default function App() {
+  const admin = useIsAdminRoute();
+  if (admin) {
+    return (
+      <Suspense fallback={<p className="adm-loading">載入管理後台…</p>}>
+        <Admin />
+      </Suspense>
+    );
+  }
+  return <Exhibition />;
+}
+
+function Exhibition() {
   const { event, booths, projects, status, projectByBooth, projectById, reload } = useEventData();
   const desktop = useMedia('(min-width: 1024px)');
   const [selectedId, setSelectedId] = useState<string | null>(readHashProject);
@@ -43,6 +68,10 @@ export default function App() {
   const titleRef = useRef<HTMLHeadingElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const pendingFocus = useRef<{ scroll: boolean } | null>(null);
+
+  useEffect(() => {
+    document.title = '2026 行政 AI 應用競賽｜互動海報展';
+  }, []);
 
   const selected = selectedId ? projectById.get(selectedId) ?? null : null;
   const index = selected ? projects.indexOf(selected) : -1;

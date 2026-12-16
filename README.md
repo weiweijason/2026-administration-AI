@@ -1,6 +1,7 @@
 # 2026 行政 AI 應用競賽｜互動海報展
 
-行政大樓 2 樓海報展的互動導覽網站：展場平面圖（縮放／拖曳／點選展架）、作品資訊卡、決賽議程。
+行政大樓 2 樓海報展的互動導覽網站：展場平面圖（縮放／拖曳／點選展架）、作品資訊卡、決賽議程，
+以及本站專屬的管理後台（`/admin`）。
 行動優先，米色系「砂岩刊物 Sandstone Editorial」設計系統。
 
 技術架構沿用 2026 NextBit（React 靜態前端＋Python FastAPI＋Docker），方便兩站共同維護；
@@ -24,8 +25,9 @@ data/      活動資料 JSON（Docker 掛載 ./data:/app/data，修改後免重�
 
 - 與 NextBit 相同：Dockerfile 多階段（`node:20-alpine` 建置前端 → `python:3.12-slim` 執行）、
   `entrypoint.sh` 權限處理、安全標頭、SPA fallback（含路徑穿越防護）、Vite `base: './'` 與 `/api` proxy、`.env` 管理。
-- 與 NextBit 不同：本活動不需後臺（需求書：不建 CRUD 後臺），因此不使用 SQLite／登入／排位引擎，
-  資料改為 `data/*.json`，後端依檔案修改時間自動重新讀取。
+- 與 NextBit 相同（後台）：帳密由主機指令注入、PBKDF2 雜湊、HMAC token、登入失敗鎖定（`auth.py`／`manage.py`／`scripts/set-admin.*`）。
+- 與 NextBit 不同：兩站為子母開發（共用底層架構），**後台與帳密不共用**；本站後台依本次欄位重建。
+  不使用 SQLite／排位引擎，資料為 `data/*.json`，後端依檔案修改時間自動重新讀取。
 
 ```
 ├── backend/
@@ -35,14 +37,18 @@ data/      活動資料 JSON（Docker 掛載 ./data:/app/data，修改後免重�
 │   │   ├── schemas.py       # Pydantic 模型（API 回應格式）
 │   │   ├── excel_import.py  # 固定欄位 Excel ↔ projects.json 轉檔工具（CLI）
 │   │   ├── check_data.py    # 資料檢查 CLI
+│   │   ├── admin_store.py   # 後台寫入：檢查 → 快照 → 原子寫入、版本還原
+│   │   ├── auth.py          # 後台登入（沿用 NextBit 機制）
+│   │   └── manage.py        # 設定管理帳密 CLI
 │   │   └── config.py        # 環境變數
-│   ├── test_data.py         # 後端測試（資料檢查、報告編號交換、API）
+│   ├── test_data.py         # 後端測試（資料檢查、報告編號交換、公開 API、後台 API）
 │   ├── requirements.txt
 │   ├── Dockerfile
 │   └── entrypoint.sh
 ├── frontend/
 │   ├── src/
-│   │   ├── App.tsx          # 單頁：刊頭、平面圖、作品清單、資訊卡、決賽議程
+│   │   ├── App.tsx          # 單頁：刊頭、平面圖、作品清單、資訊卡、決賽議程；#/admin 載入後台
+│   │   ├── Admin.tsx        # 管理後台（獨立載入，訪客端不下載）
 │   │   ├── ExhibitMap.tsx   # 互動 SVG 平面圖（手勢／縮放邏輯沿用 NextBit FloorPlan）
 │   │   ├── ProjectCard.tsx  # 作品資訊卡（手機底部卡／桌機右欄）
 │   │   ├── venue.ts         # 2 樓場地幾何（柱、大門口、壁插…）
@@ -69,6 +75,22 @@ data/      活動資料 JSON（Docker 掛載 ./data:/app/data，修改後免重�
 | GET | `/api/public/projects` | 作品（依發表順序） |
 
 命名與 NextBit 一致（`/api/public/*`）；公開 API 唯讀，不需登入。
+
+### 管理後台 API（需 `Authorization: Bearer <token>`）
+
+| Method | Path | 說明 |
+|---|---|---|
+| POST | `/api/admin/login` | 帳密登入，回傳 token（8 小時） |
+| GET | `/api/admin/me` | 驗證 token |
+| GET | `/api/admin/status` | 資料檢查（錯誤／待補）與統計 |
+| GET / POST | `/api/admin/projects` | 列出／新增作品 |
+| PUT / DELETE | `/api/admin/projects/{project_id}` | 編輯（固定作品 ID 不可改）／刪除 |
+| POST | `/api/admin/projects/swap` | 交換兩件同組作品的報告編號、順序、時段、區段（展架、海報不動） |
+| GET / PUT | `/api/admin/event` | 活動資訊、組別、議程、展架配置確認 |
+| GET | `/api/admin/history` | 版本紀錄 |
+| POST | `/api/admin/history/{id}/restore` | 還原到該次修改之前 |
+
+所有寫入先執行資料檢查，有錯誤回 422 並列出原因、不寫入；寫入前自動快照到 `data/history/`（保留最近 300 筆）。
 
 ## 資料格式
 
@@ -114,9 +136,38 @@ data/      活動資料 JSON（Docker 掛載 ./data:/app/data，修改後免重�
   時間格式錯誤、開始不早於結束、同日時段重疊、日期格式、連結非 http(s)、必填欄位空白。
 - 注意（網站以待補顯示）：海報待補、簡介待補、發表時段待確認、發表順序與時段先後不一致。
 
+## 管理後台
+
+網址：`https://<網站網域>/admin`（自動轉到 `/#/admin`）。
+
+**第一次使用：在部署主機設定帳密**（帳密不放在程式碼、`.env`、compose 或 git；與 NextBit 的帳密各自獨立）：
+
+```bash
+docker compose up -d --build
+./scripts/set-admin.sh            # 互動輸入帳號與密碼（密碼不回顯，至少 10 字元）；Windows：.\scripts\set-admin.ps1
+docker compose exec admin-ai python -m app.manage status   # 查看是否已設定
+```
+
+- 只儲存 PBKDF2-SHA256 雜湊於 `data/admin_auth.json`（已 gitignore）。重新執行即為重設密碼，已登入者全部登出。
+- 未設定帳密前，後台一律拒絕（顯示「尚未設定管理帳號」）。
+- 同一 IP 10 分鐘內登入失敗 5 次即暫停登入；登入有效 8 小時（`ADMINAI_ADMIN_SESSION_HOURS`）。
+
+**功能**
+
+| 分頁 | 功能 |
+|---|---|
+| 作品資料 | 清單（海報是否提供、時段）、編輯全部欄位、新增、刪除、交換報告順序 |
+| 活動與議程 | 活動名稱與日期地點、組別名稱、決賽議程（新增／刪除列、休息時段）、「展架配置已經中心確認」 |
+| 資料檢查 | 錯誤與待補清單、空展架 |
+| 版本紀錄 | 每次儲存前的舊版本，可一鍵還原 |
+
+儲存後網站立即更新，不需重建或重啟。
+
 ## 資料更新
 
-主辦提供固定欄位 Excel → 開發人員轉成 JSON → 檢查 → 生效。不需重建映像。
+> 給中心人員的完整說明（後台操作、資料檔位置、Excel 欄位、補件流程、常見情境、還原）：[docs/資料更新說明.md](docs/資料更新說明.md)
+
+日常補件請用管理後台。大量更新時，也可由主辦提供固定欄位 Excel → 開發人員轉成 JSON → 檢查 → 生效。不需重建映像。
 
 ```bash
 cd backend
@@ -168,6 +219,7 @@ cp .env.example .env              # 設定 ADMINAI_PORT（預設 8001）
 docker compose up -d --build
 docker compose exec admin-ai python -m app.check_data
 curl http://localhost:8001/api/health
+./scripts/set-admin.sh            # 設定管理後台帳密（第一次部署）
 ```
 
 - 服務名 `admin-ai`、容器 `admin-ai-2026`、映像 `admin-ai-2026:latest`，與 NextBit（`nextbit-2026`）不衝突，可同機並存。
@@ -195,5 +247,7 @@ curl http://localhost:8001/api/health
 ## 安全與隱私
 
 - 公開 API 唯讀；正式環境不公開 `/docs`。
+- 後台：帳密只存雜湊、token 有效期限、登入失敗鎖定、`/api/admin/*` 不快取；CORS 只開放 GET，跨網域無法呼叫後台寫入 API。
+- `data/admin_auth.json`、`data/history/` 不提交 git、不進映像。
 - 海報／Demo 連結只接受 `http(s)`（前後端皆檢查），以新視窗 `noopener` 開啟。
 - `.env`、Excel 原始檔不提交。

@@ -139,5 +139,102 @@ class ApiTests(unittest.TestCase):
         self.assertNotIn('"projects"', r.text)
 
 
+class AdminTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from fastapi.testclient import TestClient
+
+        from app import auth
+        from app.main import app
+
+        cls.auth = auth
+        cls.c = TestClient(app)
+
+    def setUp(self):
+        for n in ("event.json", "booths.json", "projects.json"):
+            shutil.copyfile(ROOT / "data" / n, TMP / n)
+        self.auth._fails.clear()
+
+    def login(self):
+        self.auth.set_credentials("admin", "correct-horse-1")
+        r = self.c.post("/api/admin/login", json={"username": "admin", "password": "correct-horse-1"})
+        self.assertEqual(r.status_code, 200)
+        return {"Authorization": f"Bearer {r.json()['token']}"}
+
+    def test_not_configured_and_unauthorized(self):
+        (TMP / "admin_auth.json").unlink(missing_ok=True)
+        self.assertEqual(self.c.get("/api/admin/projects").status_code, 503)
+        self.auth.set_credentials("admin", "correct-horse-1")
+        self.assertEqual(self.c.get("/api/admin/projects").status_code, 401)
+        self.assertEqual(self.c.get("/api/admin/projects", headers={"Authorization": "Bearer x.y"}).status_code, 401)
+
+    def test_login_lockout(self):
+        self.auth.set_credentials("admin", "correct-horse-1")
+        for _ in range(5):
+            self.assertEqual(self.c.post("/api/admin/login", json={"username": "admin", "password": "bad"}).status_code, 401)
+        r = self.c.post("/api/admin/login", json={"username": "admin", "password": "correct-horse-1"})
+        self.assertEqual(r.status_code, 429)
+
+    def test_edit_project_and_public_reflects(self):
+        h = self.login()
+        p = self.c.get("/api/admin/projects", headers=h).json()[0]
+        p["poster_url"] = "https://example.org/p001.pdf"
+        p["short_description"] = "  測試簡介  "
+        r = self.c.put(f"/api/admin/projects/{p['project_id']}", json=p, headers=h)
+        self.assertEqual(r.status_code, 200, r.text)
+        pub = self.c.get("/api/public/projects").json()[0]
+        self.assertEqual(pub["poster_url"], "https://example.org/p001.pdf")
+        self.assertEqual(pub["short_description"], "測試簡介")
+        self.assertTrue(any(x["note"].startswith("編輯 P001") for x in self.c.get("/api/admin/history", headers=h).json()))
+
+    def test_invalid_edit_rejected(self):
+        h = self.login()
+        ps = self.c.get("/api/admin/projects", headers=h).json()
+        p = ps[1]
+        p["booth_id"] = ps[0]["booth_id"]
+        r = self.c.put(f"/api/admin/projects/{p['project_id']}", json=p, headers=h)
+        self.assertEqual(r.status_code, 422)
+        self.assertTrue(any("展架重複" in e for e in r.json()["detail"]["errors"]))
+        self.assertEqual(self.c.get("/api/public/projects").json()[1]["booth_id"], "L02")  # 未寫入
+
+    def test_project_id_immutable(self):
+        h = self.login()
+        p = self.c.get("/api/admin/projects", headers=h).json()[0]
+        p["project_id"] = "P099"
+        self.assertEqual(self.c.put("/api/admin/projects/P001", json=p, headers=h).status_code, 400)
+
+    def test_swap_keeps_booth_and_poster(self):
+        h = self.login()
+        r = self.c.post("/api/admin/projects/swap", json={"project_a": "P002", "project_b": "P005"}, headers=h)
+        self.assertEqual(r.status_code, 200, r.text)
+        by = {p["project_id"]: p for p in self.c.get("/api/public/projects").json()}
+        self.assertEqual((by["P002"]["report_number"], by["P002"]["booth_id"], by["P002"]["start_time"]), ("A05", "L02", "13:51"))
+        self.assertEqual((by["P005"]["report_number"], by["P005"]["booth_id"]), ("A02", "L05"))
+        bad = self.c.post("/api/admin/projects/swap", json={"project_a": "P001", "project_b": "P012"}, headers=h)
+        self.assertEqual(bad.status_code, 400)  # 跨組
+
+    def test_create_delete_restore(self):
+        h = self.login()
+        new = dict(self.c.get("/api/admin/projects", headers=h).json()[0])
+        new.update(project_id="P016", report_number="A12", presentation_order=16, booth_id="L01")
+        self.assertEqual(self.c.post("/api/admin/projects", json=new, headers=h).status_code, 422)  # 展架已占用
+        self.assertEqual(self.c.delete("/api/admin/projects/P015", headers=h).status_code, 200)
+        self.assertEqual(len(self.c.get("/api/public/projects").json()), 14)
+        hist = self.c.get("/api/admin/history", headers=h).json()
+        r = self.c.post(f"/api/admin/history/{hist[0]['id']}/restore", headers=h)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(len(self.c.get("/api/public/projects").json()), 15)
+        self.assertEqual(self.c.post("/api/admin/history/..%2fadmin_auth.json/restore", headers=h).status_code, 404)
+
+    def test_event_update(self):
+        h = self.login()
+        ev = self.c.get("/api/admin/event", headers=h).json()
+        ev["booth_mapping_confirmed"] = True
+        self.assertEqual(self.c.put("/api/admin/event", json=ev, headers=h).status_code, 200)
+        self.assertTrue(self.c.get("/api/public/event").json()["booth_mapping_confirmed"])
+        ev["agenda"][0]["end_time"] = "12:00"
+        self.assertEqual(self.c.put("/api/admin/event", json=ev, headers=h).status_code, 422)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

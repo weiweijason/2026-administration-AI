@@ -71,3 +71,16 @@ class Event(BaseModel):
     groups: dict[str, GroupInfo]
     booth_mapping_confirmed: bool = False
     agenda: list[AgendaItem] = []
+
+
+# ---------------------------------------------------------------------------
+# 管理後台
+# ---------------------------------------------------------------------------
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+class SwapRequest(BaseModel):
+    project_a: str
+    project_b: str

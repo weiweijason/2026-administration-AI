@@ -10,6 +10,9 @@ data/*.sqlite
 data/*.sqlite3
 data/*.tmp
 data/*.bak
+# 管理帳密雜湊與版本紀錄（僅存於主機）
+data/admin_auth.json
+data/history/
 !data/README.md
 !data/event.json
 !data/booths.json

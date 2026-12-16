@@ -1,20 +1,22 @@
 """2026 行政 AI 應用競賽互動海報展 - FastAPI 主程式。
 
 沿用 NextBit 架構：公開 API（/api/public/*）+ 託管前端靜態檔（npm run build 產出）。
-本活動不需管理後臺：資料由 data/*.json 提供（見 README「資料更新」）。
+管理後台（/api/admin/*）：帳號密碼登入後以 Bearer token 存取；帳密由 `python -m app.manage set-admin` 注入。
+後台與 NextBit 各自獨立（帳密檔、資料檔皆不共用）。資料存於 data/*.json。
 """
 from __future__ import annotations
 
 import os
+from typing import Optional
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import config
+from . import admin_store, auth, config
 from .data_store import ensure_data_files, store
-from .schemas import Booth, Event, Project
+from .schemas import Booth, Event, LoginRequest, Project, SwapRequest
 
 ensure_data_files()
 
@@ -38,7 +40,9 @@ async def _security_headers(request: Request, call_next):
     h.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     h.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
     path = request.url.path
-    if path.startswith("/assets/") and response.status_code == 200:
+    if path.startswith("/api/admin"):
+        h["Cache-Control"] = "no-store"
+    elif path.startswith("/assets/") and response.status_code == 200:
         # Vite 產出的檔名含內容雜湊，可長期快取（Cloudflare 邊緣與瀏覽器都會快取）。
         h["Cache-Control"] = "public, max-age=31536000, immutable"
     elif path.startswith("/api/public/"):
@@ -89,8 +93,189 @@ def public_projects():
 
 
 # ===========================================================================
+# 管理後台 API（需登入）
+# ===========================================================================
+_NOT_CONFIGURED = "尚未設定管理帳號，請於伺服器執行 scripts/set-admin.sh（Windows：scripts\\set-admin.ps1）"
+
+
+def require_admin(authorization: Optional[str] = Header(default=None)) -> str:
+    """驗證登入 token。未設定帳號時一律拒絕（預設安全）。"""
+    if not auth.is_configured():
+        raise HTTPException(status_code=503, detail=_NOT_CONFIGURED)
+    token = ""
+    if authorization and authorization.lower().startswith("bearer "):
+        token = authorization[7:].strip()
+    user = auth.verify_token(token)
+    if not user:
+        raise HTTPException(status_code=401, detail="請重新登入")
+    return user
+
+
+def _client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+def _data_error(e: admin_store.DataError) -> HTTPException:
+    return HTTPException(status_code=422, detail={"message": "資料檢查未通過，未儲存", "errors": e.errors})
+
+
+def _clean(body: Project) -> dict:
+    """去除前後空白、編號轉大寫（避免 a01 與 A01 被視為不同）。"""
+    data = {k: (v.strip() if isinstance(v, str) else v) for k, v in body.model_dump().items()}
+    for k in ("project_id", "report_number", "booth_id", "group"):
+        data[k] = data[k].upper()
+    return data
+
+
+def _projects() -> list[dict]:
+    return admin_store.read("projects.json").get("projects", [])
+
+
+@app.post("/api/admin/login")
+def admin_login(body: LoginRequest, request: Request):
+    if not auth.is_configured():
+        raise HTTPException(status_code=503, detail=_NOT_CONFIGURED)
+    ip = _client_ip(request)
+    if auth.is_locked_out(ip):
+        raise HTTPException(status_code=429, detail="登入失敗次數過多，請 10 分鐘後再試")
+    if not auth.verify_password(body.username, body.password):
+        auth.record_failure(ip)
+        raise HTTPException(status_code=401, detail="帳號或密碼錯誤")
+    auth.clear_failures(ip)
+    token, exp = auth.issue_token(body.username.strip())
+    return {"token": token, "expires_at": exp, "username": body.username.strip()}
+
+
+@app.get("/api/admin/me")
+def admin_me(user: str = Depends(require_admin)):
+    return {"username": user}
+
+
+@app.get("/api/admin/status")
+def admin_status(_: str = Depends(require_admin)):
+    """資料檢查結果（錯誤／待補）與統計。"""
+    d = store.get()
+    used = {p["booth_id"] for p in d.projects}
+    return {
+        "projects": len(d.projects),
+        "booths": len(d.booths),
+        "empty_booths": [b["id"] for b in d.booths if b["id"] not in used],
+        "booth_mapping_confirmed": bool(d.event.get("booth_mapping_confirmed")),
+        "errors": d.errors,
+        "warnings": d.warnings,
+    }
+
+
+@app.get("/api/admin/projects", response_model=list[Project])
+def admin_list_projects(_: str = Depends(require_admin)):
+    return store.get().projects
+
+
+@app.post("/api/admin/projects", response_model=Project)
+def admin_create_project(body: Project, user: str = Depends(require_admin)):
+    projects = _projects()
+    data = _clean(body)
+    if any(p["project_id"] == data["project_id"] for p in projects):
+        raise HTTPException(status_code=409, detail=f"作品 ID {data['project_id']} 已存在")
+    try:
+        admin_store.save_projects(projects + [data], user, f"新增作品 {data['project_id']}")
+    except admin_store.DataError as e:
+        raise _data_error(e)
+    return data
+
+
+@app.put("/api/admin/projects/{pid}", response_model=Project)
+def admin_update_project(pid: str, body: Project, user: str = Depends(require_admin)):
+    data = _clean(body)
+    if data["project_id"] != pid.upper():
+        raise HTTPException(status_code=400, detail="固定作品 ID 不可變更")
+    pid = data["project_id"]
+    projects = _projects()
+    idx = next((i for i, p in enumerate(projects) if p["project_id"] == pid), None)
+    if idx is None:
+        raise HTTPException(status_code=404, detail=f"找不到作品 {pid}")
+    projects[idx] = data
+    try:
+        admin_store.save_projects(projects, user, f"編輯 {pid}（{data['report_number']}）")
+    except admin_store.DataError as e:
+        raise _data_error(e)
+    return data
+
+
+@app.delete("/api/admin/projects/{pid}")
+def admin_delete_project(pid: str, user: str = Depends(require_admin)):
+    projects = _projects()
+    rest = [p for p in projects if p["project_id"] != pid]
+    if len(rest) == len(projects):
+        raise HTTPException(status_code=404, detail=f"找不到作品 {pid}")
+    try:
+        admin_store.save_projects(rest, user, f"刪除作品 {pid}")
+    except admin_store.DataError as e:
+        raise _data_error(e)
+    return {"deleted": pid}
+
+
+SWAP_FIELDS = ("report_number", "presentation_order", "final_date", "start_time", "end_time", "session_name")
+
+
+@app.post("/api/admin/projects/swap")
+def admin_swap(body: SwapRequest, user: str = Depends(require_admin)):
+    """交換兩件作品的報告順序（報告編號、順序、時段、區段）；作品、展架、海報不動。"""
+    projects = _projects()
+    a = next((p for p in projects if p["project_id"] == body.project_a), None)
+    b = next((p for p in projects if p["project_id"] == body.project_b), None)
+    if not a or not b or a is b:
+        raise HTTPException(status_code=400, detail="請選擇兩件不同的作品")
+    if a["group"] != b["group"]:
+        raise HTTPException(status_code=400, detail="只能交換同組作品的報告順序")
+    for k in SWAP_FIELDS:
+        a[k], b[k] = b.get(k, ""), a.get(k, "")
+    try:
+        admin_store.save_projects(projects, user, f"交換報告順序 {b['report_number']} ⇄ {a['report_number']}")
+    except admin_store.DataError as e:
+        raise _data_error(e)
+    return {"ok": True}
+
+
+@app.get("/api/admin/event", response_model=Event)
+def admin_get_event(_: str = Depends(require_admin)):
+    return store.get().event
+
+
+@app.put("/api/admin/event", response_model=Event)
+def admin_update_event(body: Event, user: str = Depends(require_admin)):
+    data = body.model_dump(exclude_none=True)
+    try:
+        admin_store.save_event(data, user, "編輯活動資訊與議程")
+    except admin_store.DataError as e:
+        raise _data_error(e)
+    return data
+
+
+@app.get("/api/admin/history")
+def admin_history(_: str = Depends(require_admin)):
+    return admin_store.list_history()
+
+
+@app.post("/api/admin/history/{hid}/restore")
+def admin_restore(hid: str, user: str = Depends(require_admin)):
+    try:
+        name = admin_store.restore(hid, user)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="找不到此版本")
+    except admin_store.DataError as e:
+        raise _data_error(e)
+    return {"restored": name}
+
+
+# ===========================================================================
 # 靜態前端託管（npm run build 產出）
 # ===========================================================================
+@app.get("/admin", include_in_schema=False)
+def admin_redirect():
+    # 管理後台為 SPA hash 路由；/admin 轉址到 /#/admin。
+    return RedirectResponse(url="/#/admin")
+
 def _mount_static() -> None:
     static_dir = config.STATIC_DIR
     if static_dir.exists():
