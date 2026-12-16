@@ -1,0 +1,41 @@
+# 環境變數（含金鑰，勿提交）
+.env
+.env.local
+.env.*.local
+
+# 資料庫（host volume，勿提交）
+data/*.db
+data/*.db-journal
+data/*.sqlite
+data/*.sqlite3
+data/*.tmp
+data/*.bak
+!data/README.md
+!data/event.json
+!data/booths.json
+!data/projects.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# Node / 前端
+node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+yarn-error.log*
+
+# 原始 Excel 與個人資料（勿提交）
+*.xlsx
+*.xls
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

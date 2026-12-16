@@ -1,0 +1,16 @@
+**/node_modules
+**/dist
+**/.git
+**/.env
+**/.venv
+**/__pycache__
+data/*.bak
+data/*.tmp
+frontend/node_modules
+frontend/dist
+.github
+*.md
+# 主辦提供的原始檔（平面圖、時程 Excel）不進映像
+*.xlsx
+*.xls
+/*.png

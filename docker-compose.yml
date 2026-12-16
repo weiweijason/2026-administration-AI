@@ -1,0 +1,19 @@
+services:
+  admin-ai:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    # 與 NextBit（nextbit-2026 / 8000）區隔，可在同一台主機並存。
+    image: admin-ai-2026:latest
+    container_name: admin-ai-2026
+    ports:
+      - "${ADMINAI_PORT:-8001}:8000"
+    environment:
+      ADMINAI_DATA_DIR: /app/data
+      ADMINAI_SEED_DIR: /app/seed_data
+      ADMINAI_STATIC_DIR: /app/static
+    volumes:
+      # 活動資料（event.json / booths.json / projects.json）掛載到 host：
+      # 修改 JSON 後不需重建映像，下一次請求即生效。
+      - ./data:/app/data
+    restart: unless-stopped

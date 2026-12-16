@@ -1,0 +1,34 @@
+{
+  "name": "2026 行政 AI 應用競賽",
+  "subtitle": "互動海報展",
+  "organizer": "國立政治大學",
+  "exhibition": {
+    "start_date": "2026-12-17",
+    "end_date": "2026-12-23",
+    "venue": "行政大樓 2 樓"
+  },
+  "final": {
+    "date": "2026-12-18",
+    "start_time": "13:00",
+    "end_time": "16:00",
+    "venue": "行政大樓 7 樓第一會議室"
+  },
+  "groups": {
+    "A": { "label": "A 組", "name": "實作／應用組" },
+    "B": { "label": "B 組", "name": "績效組" }
+  },
+  "booth_mapping_confirmed": false,
+  "schedule_source": "2026行政AI競賽決賽時程.xlsx（20261213 更新）",
+  "agenda": [
+    { "start_time": "13:00", "end_time": "13:05", "title": "主持開場及規則說明" },
+    { "start_time": "13:05", "end_time": "13:15", "title": "開場致詞" },
+    { "start_time": "13:15", "end_time": "14:09", "title": "實作／應用組 第一場發表", "group": "A", "session_name": "實作／應用組 第一場" },
+    { "start_time": "14:09", "end_time": "14:16", "title": "中場休息", "kind": "break" },
+    { "start_time": "14:16", "end_time": "15:01", "title": "實作／應用組 第二場發表", "group": "A", "session_name": "實作／應用組 第二場" },
+    { "start_time": "15:01", "end_time": "15:02", "title": "中場休息", "kind": "break" },
+    { "start_time": "15:02", "end_time": "15:26", "title": "績效組發表", "group": "B", "session_name": "績效組" },
+    { "start_time": "15:26", "end_time": "15:41", "title": "評審合議與核分" },
+    { "start_time": "15:41", "end_time": "15:54", "title": "公布結果與頒獎" },
+    { "start_time": "15:54", "end_time": "16:00", "title": "合照與結語" }
+  ]
+}
