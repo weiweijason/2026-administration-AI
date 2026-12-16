@@ -52,6 +52,5 @@ export interface EventInfo {
   final: { date: string; start_time: string; end_time: string; venue: string };
   groups: Record<GroupId, { label: string; name: string }>;
   booth_mapping_confirmed: boolean;
-  schedule_source: string;
   agenda: AgendaItem[];
 }

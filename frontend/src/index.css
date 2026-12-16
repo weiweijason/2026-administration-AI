@@ -1377,12 +1377,6 @@ main {
   margin-top: var(--s5);
 }
 
-.agenda-source {
-  margin-top: var(--s4);
-  font-size: 12px;
-  color: var(--ink-2);
-}
-
 @media (min-width: 768px) {
   .tl-item {
     grid-template-columns: 140px 1fr;
@@ -1396,8 +1390,7 @@ main {
 
 @media (min-width: 1024px) {
   .agenda .timeline,
-  .agenda .agenda-pending,
-  .agenda .agenda-source {
+  .agenda .agenda-pending {
     max-width: 920px;
   }
 }

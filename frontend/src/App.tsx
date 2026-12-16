@@ -536,7 +536,6 @@ function Agenda({
           </ul>
         </div>
       )}
-      {event.schedule_source && <p className="agenda-source">議程資料來源：{event.schedule_source}</p>}
     </section>
   );
 }

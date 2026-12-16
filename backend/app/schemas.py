@@ -70,5 +70,4 @@ class Event(BaseModel):
     final: Final
     groups: dict[str, GroupInfo]
     booth_mapping_confirmed: bool = False
-    schedule_source: str = ""
     agenda: list[AgendaItem] = []

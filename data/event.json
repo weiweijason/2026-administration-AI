@@ -18,7 +18,6 @@
     "B": { "label": "B 組", "name": "績效組" }
   },
   "booth_mapping_confirmed": false,
-  "schedule_source": "2026行政AI競賽決賽時程.xlsx（20261213 更新）",
   "agenda": [
     { "start_time": "13:00", "end_time": "13:05", "title": "主持開場及規則說明" },
     { "start_time": "13:05", "end_time": "13:15", "title": "開場致詞" },
