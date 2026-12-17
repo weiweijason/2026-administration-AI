@@ -84,3 +84,5 @@ class LoginRequest(BaseModel):
 class SwapRequest(BaseModel):
     project_a: str
     project_b: str
+    # order：交換報告順序（同組）；booth：交換展架位置（可跨組）。
+    kind: Literal["order", "booth"] = "order"

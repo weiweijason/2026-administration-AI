@@ -242,6 +242,7 @@ function ProjectsPanel({ client, onError, onOk }: PanelProps) {
   const [busy, setBusy] = useState(false);
   const [swapA, setSwapA] = useState('');
   const [swapB, setSwapB] = useState('');
+  const [swapKind, setSwapKind] = useState<'order' | 'booth'>('order');
 
   const load = useCallback(async () => {
     try {
@@ -275,10 +276,23 @@ function ProjectsPanel({ client, onError, onOk }: PanelProps) {
     setBusy(true);
     try {
       const d = { ...editing.draft, presentation_order: Number(editing.draft.presentation_order) || 0 };
-      const saved = editing.isNew ? await client.createProject(d) : await client.updateProject(d);
+      // 展架已被其他作品使用：確認後兩件作品互換展架（展架全滿時唯一的換位方式）。
+      const before = projects?.find((p) => p.project_id === d.project_id);
+      const other =
+        !editing.isNew && before && before.booth_id !== d.booth_id
+          ? projects?.find((p) => p.project_id !== d.project_id && p.booth_id === d.booth_id)
+          : undefined;
+      if (other && !window.confirm(`展架 ${d.booth_id} 目前由 ${other.report_number}（${other.short_name || other.project_name}）使用。\n儲存後兩件作品互換展架：${other.report_number} 改到 ${before!.booth_id}。確定？`)) {
+        return;
+      }
+      const saved = editing.isNew ? await client.createProject(d) : await client.updateProject(d, !!other);
       await load();
       setEditing({ draft: saved, isNew: false, original: JSON.stringify(saved) });
-      onOk(`已儲存 ${saved.project_id}（${saved.report_number}），網站已更新。`);
+      onOk(
+        other
+          ? `已儲存 ${saved.project_id}（${saved.report_number}）：與 ${other.report_number} 互換展架（${saved.booth_id} ⇄ ${before!.booth_id}），網站已更新。`
+          : `已儲存 ${saved.project_id}（${saved.report_number}），網站已更新。`,
+      );
     } catch (e) {
       onError(e);
     } finally {
@@ -307,14 +321,18 @@ function ProjectsPanel({ client, onError, onOk }: PanelProps) {
     if (!swapA || !swapB || busy) return;
     setBusy(true);
     try {
-      await client.swap(swapA, swapB);
+      await client.swap(swapA, swapB, swapKind);
       const ps = await load();
       setSwapA('');
       setSwapB('');
       setEditing(null);
       const a = ps?.find((p) => p.project_id === swapA);
       const b = ps?.find((p) => p.project_id === swapB);
-      onOk(`已交換報告順序：${swapA} → ${a?.report_number}、${swapB} → ${b?.report_number}（展架、海報不變）。`);
+      onOk(
+        swapKind === 'booth'
+          ? `已交換展架：${a?.report_number} → ${a?.booth_id}、${b?.report_number} → ${b?.booth_id}（報告編號、時段、海報不變）。`
+          : `已交換報告順序：${swapA} → ${a?.report_number}、${swapB} → ${b?.report_number}（展架、海報不變）。`,
+      );
     } catch (e) {
       onError(e);
     } finally {
@@ -386,9 +404,32 @@ function ProjectsPanel({ client, onError, onOk }: PanelProps) {
 
         <fieldset className="adm-swap">
           <legend className="adm-h3">
-            <ArrowLeftRight size={16} aria-hidden /> 交換報告順序
+            <ArrowLeftRight size={16} aria-hidden /> 交換兩件作品
           </legend>
-          <p className="adm-help">交換兩件同組作品的報告編號、發表順序與時段；作品、展架、海報不變。</p>
+          <div className="adm-seg" role="radiogroup" aria-label="交換項目">
+            {(
+              [
+                ['order', '報告順序'],
+                ['booth', '展架位置'],
+              ] as const
+            ).map(([k, label]) => (
+              <label key={k} className={`adm-seg-opt${swapKind === k ? ' is-on' : ''}`}>
+                <input
+                  type="radio"
+                  name="swap-kind"
+                  value={k}
+                  checked={swapKind === k}
+                  onChange={() => (setSwapKind(k), setSwapB(''))}
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+          <p className="adm-help">
+            {swapKind === 'booth'
+              ? '只交換兩件作品的展架位置（可跨組）；報告編號、時段、海報不變。'
+              : '交換兩件同組作品的報告編號、發表順序與時段；作品、展架、海報不變。'}
+          </p>
           <div className="adm-swap-row">
             <label className="field field--inline">
               <span className="sr-only">作品 1</span>
@@ -396,7 +437,7 @@ function ProjectsPanel({ client, onError, onOk }: PanelProps) {
                 <option value="">選擇作品 1</option>
                 {projects.map((p) => (
                   <option key={p.project_id} value={p.project_id}>
-                    {p.report_number}｜{p.short_name || p.project_name}
+                    {p.report_number}｜{swapKind === 'booth' ? `${p.booth_id}｜` : ''}{p.short_name || p.project_name}
                   </option>
                 ))}
               </select>
@@ -407,10 +448,10 @@ function ProjectsPanel({ client, onError, onOk }: PanelProps) {
               <select value={swapB} onChange={(e) => setSwapB(e.target.value)} disabled={!swapA}>
                 <option value="">選擇作品 2</option>
                 {projects
-                  .filter((p) => p.group === groupA && p.project_id !== swapA)
+                  .filter((p) => (swapKind === 'booth' || p.group === groupA) && p.project_id !== swapA)
                   .map((p) => (
                     <option key={p.project_id} value={p.project_id}>
-                      {p.report_number}｜{p.short_name || p.project_name}
+                      {p.report_number}｜{swapKind === 'booth' ? `${p.booth_id}｜` : ''}{p.short_name || p.project_name}
                     </option>
                   ))}
               </select>
@@ -530,7 +571,7 @@ function ProjectEditor({
         <Field label="發表順序">
           <input type="number" min={1} value={draft.presentation_order || ''} onChange={(e) => set('presentation_order', Number(e.target.value))} required />
         </Field>
-        <Field label="展架位置" hint="左側 L01–L08、右側 R01–R07（皆由上而下）">
+        <Field label="展架位置" hint={isNew ? '左側 L01–L08、右側 R01–R07（皆由上而下）' : '選已使用的展架時，儲存後兩件作品互換展架'}>
           <select value={draft.booth_id} onChange={(e) => set('booth_id', e.target.value)} required>
             <option value="">選擇展架</option>
             {booths.map((b) => {
@@ -538,7 +579,7 @@ function ProjectEditor({
               return (
                 <option key={b.id} value={b.id}>
                   {b.id}
-                  {o ? `（已由 ${o.report_number} 使用）` : '（空）'}
+                  {o ? `（${o.report_number} 使用中${isNew ? '' : '，選此將互換'}）` : '（空）'}
                 </option>
               );
             })}

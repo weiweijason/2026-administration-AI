@@ -84,8 +84,8 @@ data/      活動資料 JSON（Docker 掛載 ./data:/app/data，修改後免重�
 | GET | `/api/admin/me` | 驗證 token |
 | GET | `/api/admin/status` | 資料檢查（錯誤／待補）與統計 |
 | GET / POST | `/api/admin/projects` | 列出／新增作品 |
-| PUT / DELETE | `/api/admin/projects/{project_id}` | 編輯（固定作品 ID 不可改）／刪除 |
-| POST | `/api/admin/projects/swap` | 交換兩件同組作品的報告編號、順序、時段、區段（展架、海報不動） |
+| PUT / DELETE | `/api/admin/projects/{project_id}` | 編輯（固定作品 ID 不可改；`?swap_booth=true` 時，選用已占用的展架會與該作品互換）／刪除 |
+| POST | `/api/admin/projects/swap` | `kind=order`（預設）：交換兩件同組作品的報告編號、順序、時段、區段；`kind=booth`：只交換展架位置（可跨組） |
 | GET / PUT | `/api/admin/event` | 活動資訊、組別、議程、展架配置確認 |
 | GET | `/api/admin/history` | 版本紀錄 |
 | POST | `/api/admin/history/{id}/restore` | 還原到該次修改之前 |
@@ -156,7 +156,7 @@ docker compose exec admin-ai python -m app.manage status   # 查看是否已設�
 
 | 分頁 | 功能 |
 |---|---|
-| 作品資料 | 清單（海報是否提供、時段）、編輯全部欄位、新增、刪除、交換報告順序 |
+| 作品資料 | 清單（海報是否提供、時段）、編輯全部欄位、新增、刪除、交換報告順序／展架位置 |
 | 活動與議程 | 活動名稱與日期地點、組別名稱、決賽議程（新增／刪除列、休息時段）、「展架配置已經中心確認」 |
 | 資料檢查 | 錯誤與待補清單、空展架 |
 | 版本紀錄 | 每次儲存前的舊版本，可一鍵還原 |

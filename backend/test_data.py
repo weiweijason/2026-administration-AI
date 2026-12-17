@@ -213,6 +213,24 @@ class AdminTests(unittest.TestCase):
         bad = self.c.post("/api/admin/projects/swap", json={"project_a": "P001", "project_b": "P012"}, headers=h)
         self.assertEqual(bad.status_code, 400)  # 跨組
 
+    def test_swap_booth_when_all_full(self):
+        """展架全滿時：編輯選用已占用展架 + swap_booth，兩件作品互換展架。"""
+        h = self.login()
+        p = self.c.get("/api/admin/projects", headers=h).json()[0]  # P001 @ L01
+        p["booth_id"] = "L03"
+        r = self.c.put("/api/admin/projects/P001?swap_booth=true", json=p, headers=h)
+        self.assertEqual(r.status_code, 200, r.text)
+        by = {x["project_id"]: x for x in self.c.get("/api/public/projects").json()}
+        self.assertEqual((by["P001"]["booth_id"], by["P003"]["booth_id"]), ("L03", "L01"))
+        self.assertEqual(by["P003"]["report_number"], "A03")  # 其他欄位不動
+        # 交換區：跨組交換展架
+        r = self.c.post("/api/admin/projects/swap", json={"project_a": "P001", "project_b": "P012", "kind": "booth"}, headers=h)
+        self.assertEqual(r.status_code, 200, r.text)
+        by = {x["project_id"]: x for x in self.c.get("/api/public/projects").json()}
+        self.assertEqual(by["P001"]["booth_id"], "R04")
+        self.assertEqual(by["P012"]["booth_id"], "L03")
+        self.assertEqual(by["P012"]["report_number"], "B01")
+
     def test_create_delete_restore(self):
         h = self.login()
         new = dict(self.c.get("/api/admin/projects", headers=h).json()[0])

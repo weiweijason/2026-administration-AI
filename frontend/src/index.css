@@ -1770,6 +1770,52 @@ main {
   color: var(--ink-2);
 }
 
+/* 交換項目切換（報告順序／展架位置） */
+.adm-seg {
+  display: inline-flex;
+  margin: var(--s2) 0 0;
+  padding: 3px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+}
+
+.adm-seg-opt {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 38px;
+  padding: 0 var(--s4);
+  border-radius: 7px;
+  color: var(--ink-2);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.adm-seg-opt input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.adm-seg-opt.is-on {
+  background: var(--primary-strong);
+  color: #fff;
+}
+
+.adm-seg-opt:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  .adm-seg-opt.is-on {
+    outline: 2px solid Highlight;
+  }
+}
+
 .adm-grid {
   display: grid;
   grid-template-columns: 1fr;

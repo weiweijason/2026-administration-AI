@@ -185,7 +185,8 @@ def admin_create_project(body: Project, user: str = Depends(require_admin)):
 
 
 @app.put("/api/admin/projects/{pid}", response_model=Project)
-def admin_update_project(pid: str, body: Project, user: str = Depends(require_admin)):
+def admin_update_project(pid: str, body: Project, swap_booth: bool = False, user: str = Depends(require_admin)):
+    """編輯作品。swap_booth=true 時，若新展架已被其他作品使用，該作品改用本作品原本的展架（兩者交換）。"""
     data = _clean(body)
     if data["project_id"] != pid.upper():
         raise HTTPException(status_code=400, detail="固定作品 ID 不可變更")
@@ -194,9 +195,16 @@ def admin_update_project(pid: str, body: Project, user: str = Depends(require_ad
     idx = next((i for i, p in enumerate(projects) if p["project_id"] == pid), None)
     if idx is None:
         raise HTTPException(status_code=404, detail=f"找不到作品 {pid}")
+    old_booth = projects[idx].get("booth_id", "")
+    note = f"編輯 {pid}（{data['report_number']}）"
+    if swap_booth and data["booth_id"] != old_booth:
+        other = next((p for p in projects if p["project_id"] != pid and p.get("booth_id") == data["booth_id"]), None)
+        if other:
+            other["booth_id"] = old_booth
+            note += f"，與 {other['report_number']} 交換展架 {data['booth_id']} ⇄ {old_booth}"
     projects[idx] = data
     try:
-        admin_store.save_projects(projects, user, f"編輯 {pid}（{data['report_number']}）")
+        admin_store.save_projects(projects, user, note)
     except admin_store.DataError as e:
         raise _data_error(e)
     return data
@@ -220,18 +228,24 @@ SWAP_FIELDS = ("report_number", "presentation_order", "final_date", "start_time"
 
 @app.post("/api/admin/projects/swap")
 def admin_swap(body: SwapRequest, user: str = Depends(require_admin)):
-    """交換兩件作品的報告順序（報告編號、順序、時段、區段）；作品、展架、海報不動。"""
+    """交換兩件作品的報告順序（kind=order：報告編號、順序、時段、區段；限同組），
+    或交換展架位置（kind=booth：只交換 booth_id，可跨組）。其餘欄位不動。"""
     projects = _projects()
     a = next((p for p in projects if p["project_id"] == body.project_a), None)
     b = next((p for p in projects if p["project_id"] == body.project_b), None)
     if not a or not b or a is b:
         raise HTTPException(status_code=400, detail="請選擇兩件不同的作品")
-    if a["group"] != b["group"]:
-        raise HTTPException(status_code=400, detail="只能交換同組作品的報告順序")
-    for k in SWAP_FIELDS:
-        a[k], b[k] = b.get(k, ""), a.get(k, "")
+    if body.kind == "booth":
+        a["booth_id"], b["booth_id"] = b.get("booth_id", ""), a.get("booth_id", "")
+        note = f"交換展架 {a['report_number']}→{a['booth_id']}、{b['report_number']}→{b['booth_id']}"
+    else:
+        if a["group"] != b["group"]:
+            raise HTTPException(status_code=400, detail="只能交換同組作品的報告順序")
+        for k in SWAP_FIELDS:
+            a[k], b[k] = b.get(k, ""), a.get(k, "")
+        note = f"交換報告順序 {b['report_number']} ⇄ {a['report_number']}"
     try:
-        admin_store.save_projects(projects, user, f"交換報告順序 {b['report_number']} ⇄ {a['report_number']}")
+        admin_store.save_projects(projects, user, note)
     except admin_store.DataError as e:
         raise _data_error(e)
     return {"ok": True}

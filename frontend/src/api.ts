@@ -62,9 +62,11 @@ export const api = {
       status: () => http<AdminStatus>('/api/admin/status', { headers }),
       projects: () => http<Project[]>('/api/admin/projects', { headers }),
       createProject: (p: Project) => http<Project>('/api/admin/projects', json('POST', p)),
-      updateProject: (p: Project) => http<Project>(`/api/admin/projects/${encodeURIComponent(p.project_id)}`, json('PUT', p)),
+      updateProject: (p: Project, swapBooth = false) =>
+        http<Project>(`/api/admin/projects/${encodeURIComponent(p.project_id)}${swapBooth ? '?swap_booth=true' : ''}`, json('PUT', p)),
       deleteProject: (pid: string) => http<{ deleted: string }>(`/api/admin/projects/${encodeURIComponent(pid)}`, json('DELETE')),
-      swap: (a: string, b: string) => http<{ ok: boolean }>('/api/admin/projects/swap', json('POST', { project_a: a, project_b: b })),
+      swap: (a: string, b: string, kind: 'order' | 'booth' = 'order') =>
+        http<{ ok: boolean }>('/api/admin/projects/swap', json('POST', { project_a: a, project_b: b, kind })),
       event: () => http<EventInfo>('/api/admin/event', { headers }),
       updateEvent: (e: EventInfo) => http<EventInfo>('/api/admin/event', json('PUT', e)),
       history: () => http<HistoryItem[]>('/api/admin/history', { headers }),
